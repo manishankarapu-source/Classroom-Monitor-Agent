@@ -1,0 +1,31 @@
+kind = "web"
+previewPath = "/"
+title = "Classroom Monitor"
+version = "1.0.0"
+id = "artifacts/classroom-monitor"
+router = "path"
+
+[[integratedSkills]]
+name = "react-vite"
+version = "1.0.0"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 19818
+
+[services.development]
+run = "pnpm --filter @workspace/classroom-monitor run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/classroom-monitor", "run", "build" ]
+publicDir = "artifacts/classroom-monitor/dist/public"
+serve = "static"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "19818"
+BASE_PATH = "/"

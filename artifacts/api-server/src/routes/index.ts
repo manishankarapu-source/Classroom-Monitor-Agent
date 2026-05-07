@@ -1,8 +1,16 @@
 import { Router, type IRouter } from "express";
 import healthRouter from "./health";
+import camerasRouter from "./cameras";
+import detectionsRouter from "./detections";
+import alertsRouter from "./alerts";
+import dashboardRouter from "./dashboard";
 
 const router: IRouter = Router();
 
 router.use(healthRouter);
+router.use(camerasRouter);
+router.use(detectionsRouter);
+router.use(alertsRouter);
+router.use(dashboardRouter);
 
 export default router;

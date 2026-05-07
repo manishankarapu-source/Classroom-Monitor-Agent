@@ -3,13 +3,21 @@ info:
   # Do not change the title, if the title changes, the import paths will be broken
   title: Api
   version: 0.1.0
-  description: API specification
+  description: Classroom Monitor API specification
 servers:
   - url: /api
     description: Base API path
 tags:
   - name: health
     description: Health operations
+  - name: cameras
+    description: Camera management
+  - name: detections
+    description: Behavior detection events
+  - name: alerts
+    description: Teacher alerts
+  - name: dashboard
+    description: Dashboard summary
 paths:
   /healthz:
     get:
@@ -24,6 +32,215 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+
+  /cameras:
+    get:
+      operationId: listCameras
+      tags: [cameras]
+      summary: List all cameras
+      responses:
+        "200":
+          description: List of cameras
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Camera"
+    post:
+      operationId: createCamera
+      tags: [cameras]
+      summary: Add a new camera
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateCameraBody"
+      responses:
+        "201":
+          description: Camera created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Camera"
+        "400":
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /cameras/{id}:
+    patch:
+      operationId: updateCamera
+      tags: [cameras]
+      summary: Update camera configuration
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateCameraBody"
+      responses:
+        "200":
+          description: Camera updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Camera"
+        "404":
+          description: Camera not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      operationId: deleteCamera
+      tags: [cameras]
+      summary: Remove a camera
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+      responses:
+        "204":
+          description: Camera deleted
+        "404":
+          description: Camera not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /detections:
+    get:
+      operationId: listDetections
+      tags: [detections]
+      summary: List recent detection events
+      parameters:
+        - in: query
+          name: cameraId
+          schema:
+            type: integer
+        - in: query
+          name: limit
+          schema:
+            type: integer
+            default: 50
+      responses:
+        "200":
+          description: List of detection events
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Detection"
+    post:
+      operationId: createDetection
+      tags: [detections]
+      summary: Record a new detection event
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateDetectionBody"
+      responses:
+        "201":
+          description: Detection created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Detection"
+        "400":
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /detections/summary:
+    get:
+      operationId: getDetectionSummary
+      tags: [detections]
+      summary: Get behavior detection summary statistics
+      responses:
+        "200":
+          description: Detection summary
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DetectionSummary"
+
+  /alerts:
+    get:
+      operationId: listAlerts
+      tags: [alerts]
+      summary: List alerts
+      parameters:
+        - in: query
+          name: dismissed
+          schema:
+            type: boolean
+            default: false
+      responses:
+        "200":
+          description: List of alerts
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Alert"
+
+  /alerts/{id}/dismiss:
+    patch:
+      operationId: dismissAlert
+      tags: [alerts]
+      summary: Dismiss an alert
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Alert dismissed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Alert"
+        "404":
+          description: Alert not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /dashboard/summary:
+    get:
+      operationId: getDashboardSummary
+      tags: [dashboard]
+      summary: Get overall dashboard summary
+      responses:
+        "200":
+          description: Dashboard summary
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DashboardSummary"
+
 components:
   schemas:
     HealthStatus:
@@ -34,3 +251,202 @@ components:
       required:
         - status
 
+    ErrorResponse:
+      type: object
+      properties:
+        error:
+          type: string
+      required:
+        - error
+
+    Camera:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        location:
+          type: string
+        rtspUrl:
+          type: ["string", "null"]
+        isActive:
+          type: boolean
+        createdAt:
+          type: string
+        updatedAt:
+          type: string
+      required:
+        - id
+        - name
+        - location
+        - rtspUrl
+        - isActive
+        - createdAt
+        - updatedAt
+
+    CreateCameraBody:
+      type: object
+      properties:
+        name:
+          type: string
+        location:
+          type: string
+        rtspUrl:
+          type: ["string", "null"]
+        isActive:
+          type: boolean
+      required:
+        - name
+        - location
+
+    UpdateCameraBody:
+      type: object
+      properties:
+        name:
+          type: string
+        location:
+          type: string
+        rtspUrl:
+          type: ["string", "null"]
+        isActive:
+          type: boolean
+
+    Detection:
+      type: object
+      properties:
+        id:
+          type: integer
+        cameraId:
+          type: ["integer", "null"]
+        cameraName:
+          type: ["string", "null"]
+        behaviorType:
+          type: string
+        confidence:
+          type: number
+        description:
+          type: string
+        rowNumber:
+          type: ["integer", "null"]
+        studentCount:
+          type: integer
+        createdAt:
+          type: string
+      required:
+        - id
+        - cameraId
+        - cameraName
+        - behaviorType
+        - confidence
+        - description
+        - rowNumber
+        - studentCount
+        - createdAt
+
+    CreateDetectionBody:
+      type: object
+      properties:
+        cameraId:
+          type: ["integer", "null"]
+        behaviorType:
+          type: string
+        confidence:
+          type: number
+        description:
+          type: string
+        rowNumber:
+          type: ["integer", "null"]
+        studentCount:
+          type: integer
+      required:
+        - behaviorType
+        - confidence
+        - description
+        - studentCount
+
+    DetectionSummary:
+      type: object
+      properties:
+        total:
+          type: integer
+        byBehavior:
+          type: array
+          items:
+            $ref: "#/components/schemas/BehaviorCount"
+        today:
+          type: integer
+        thisWeek:
+          type: integer
+      required:
+        - total
+        - byBehavior
+        - today
+        - thisWeek
+
+    BehaviorCount:
+      type: object
+      properties:
+        behaviorType:
+          type: string
+        count:
+          type: integer
+      required:
+        - behaviorType
+        - count
+
+    Alert:
+      type: object
+      properties:
+        id:
+          type: integer
+        message:
+          type: string
+        severity:
+          type: string
+        cameraId:
+          type: ["integer", "null"]
+        cameraName:
+          type: ["string", "null"]
+        detectionId:
+          type: ["integer", "null"]
+        isDismissed:
+          type: boolean
+        createdAt:
+          type: string
+      required:
+        - id
+        - message
+        - severity
+        - cameraId
+        - cameraName
+        - detectionId
+        - isDismissed
+        - createdAt
+
+    DashboardSummary:
+      type: object
+      properties:
+        totalCameras:
+          type: integer
+        activeCameras:
+          type: integer
+        totalDetectionsToday:
+          type: integer
+        activeAlerts:
+          type: integer
+        recentDetections:
+          type: array
+          items:
+            $ref: "#/components/schemas/Detection"
+        recentAlerts:
+          type: array
+          items:
+            $ref: "#/components/schemas/Alert"
+      required:
+        - totalCameras
+        - activeCameras
+        - totalDetectionsToday
+        - activeAlerts
+        - recentDetections
+        - recentAlerts
