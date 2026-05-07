@@ -1,4 +1,4 @@
-import { Router, type IRouter } from "express";
+import express, { Router, type IRouter } from "express";
 import { eq } from "drizzle-orm";
 import { exec } from "child_process";
 import { promisify } from "util";
@@ -12,6 +12,7 @@ import {
   UpdateCameraParams,
   DeleteCameraParams,
 } from "@workspace/api-zod";
+import { pushFrame, getFrame, getAgentStatus } from "../lib/frame-store";
 
 const execAsync = promisify(exec);
 const router: IRouter = Router();
@@ -69,6 +70,34 @@ router.delete("/cameras/:id", async (req, res): Promise<void> => {
     return;
   }
   res.sendStatus(204);
+});
+
+// Local agent pushes raw JPEG frames here
+router.post("/cameras/:id/frame", express.raw({ type: "image/jpeg", limit: "5mb" }), async (req, res): Promise<void> => {
+  const id = parseInt(req.params.id, 10);
+  if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
+  const buf = req.body as Buffer;
+  if (!buf || buf.length === 0) { res.status(400).json({ error: "No frame data" }); return; }
+  pushFrame(id, buf);
+  res.json({ ok: true, bytes: buf.length });
+});
+
+// Return latest pushed frame from local agent
+router.get("/cameras/:id/frame", async (req, res): Promise<void> => {
+  const id = parseInt(req.params.id, 10);
+  if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
+  const entry = getFrame(id);
+  if (!entry) { res.status(404).json({ error: "No recent frame from agent. Make sure the agent script is running on your home PC." }); return; }
+  res.setHeader("Content-Type", "image/jpeg");
+  res.setHeader("Cache-Control", "no-store");
+  res.send(entry.buffer);
+});
+
+// Agent connection status
+router.get("/cameras/:id/agent-status", async (req, res): Promise<void> => {
+  const id = parseInt(req.params.id, 10);
+  if (isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
+  res.json(getAgentStatus(id));
 });
 
 router.get("/cameras/:id/snapshot", async (req, res): Promise<void> => {
