@@ -1,5 +1,6 @@
 import app from "./app";
 import { logger } from "./lib/logger";
+import { loadSettings } from "./services/auto-scanner";
 
 const rawPort = process.env["PORT"];
 
@@ -22,4 +23,8 @@ app.listen(port, (err) => {
   }
 
   logger.info({ port }, "Server listening");
+
+  loadSettings().catch((err) => {
+    logger.warn({ err }, "Failed to load auto-scanner settings");
+  });
 });

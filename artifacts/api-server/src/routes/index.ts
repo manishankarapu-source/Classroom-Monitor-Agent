@@ -5,6 +5,7 @@ import detectionsRouter from "./detections";
 import alertsRouter from "./alerts";
 import dashboardRouter from "./dashboard";
 import scanRouter from "./scan";
+import scannerRouter from "./scanner";
 
 const router: IRouter = Router();
 
@@ -14,5 +15,6 @@ router.use(detectionsRouter);
 router.use(alertsRouter);
 router.use(dashboardRouter);
 router.use(scanRouter);
+router.use(scannerRouter);
 
 export default router;
