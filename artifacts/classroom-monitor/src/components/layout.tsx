@@ -1,16 +1,47 @@
+import { useEffect } from "react";
 import { Link, useLocation } from "wouter";
-import { 
-  LayoutDashboard, 
-  Video, 
-  Activity, 
-  Bell, 
-  Settings, 
-  ShieldAlert 
+import {
+  LayoutDashboard,
+  Video,
+  Activity,
+  Bell,
+  Settings,
+  ShieldAlert,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useAlertNotifications } from "@/hooks/use-notifications";
+import { useListAlerts } from "@workspace/api-client-react";
+import { Button } from "@/components/ui/button";
 
 interface LayoutProps {
   children: React.ReactNode;
+}
+
+function NotificationBell() {
+  const { requestPermission, permission } = useAlertNotifications();
+  const { data: alerts } = useListAlerts({ dismissed: false }, { refetchInterval: 15000 });
+  const activeCount = alerts?.length ?? 0;
+
+  // Auto-prompt for notification permission once
+  useEffect(() => {
+    if (permission === "default") {
+      const t = setTimeout(() => requestPermission(), 2000);
+      return () => clearTimeout(t);
+    }
+  }, [permission, requestPermission]);
+
+  return (
+    <Link href="/alerts">
+      <Button variant="ghost" size="icon" className="relative h-9 w-9">
+        <Bell className="h-5 w-5" />
+        {activeCount > 0 && (
+          <span className="absolute -top-0.5 -right-0.5 h-4 w-4 rounded-full bg-destructive text-[10px] text-white font-bold flex items-center justify-center animate-pulse">
+            {activeCount > 9 ? "9+" : activeCount}
+          </span>
+        )}
+      </Button>
+    </Link>
+  );
 }
 
 export function Layout({ children }: LayoutProps) {
@@ -60,12 +91,15 @@ export function Layout({ children }: LayoutProps) {
       {/* Main Content */}
       <main className="flex-1 flex flex-col min-w-0 overflow-hidden bg-background">
         {/* Mobile top header */}
-        <header className="h-14 border-b flex items-center px-4 bg-card sticky top-0 z-10 md:hidden">
-          <ShieldAlert className="h-5 w-5 text-primary mr-2" />
-          <span className="font-semibold text-base tracking-tight">Classroom Monitor</span>
+        <header className="h-14 border-b flex items-center px-4 bg-card sticky top-0 z-10 md:hidden justify-between">
+          <div className="flex items-center gap-2">
+            <ShieldAlert className="h-5 w-5 text-primary" />
+            <span className="font-semibold text-base tracking-tight">Classroom Monitor</span>
+          </div>
+          <NotificationBell />
         </header>
 
-        {/* Page content — extra bottom padding on mobile for the nav bar */}
+        {/* Page content */}
         <div className="flex-1 overflow-auto p-4 pb-24 md:p-8 md:pb-8">
           {children}
         </div>
@@ -82,9 +116,7 @@ export function Layout({ children }: LayoutProps) {
                 <div
                   className={cn(
                     "flex flex-col items-center justify-center py-2 gap-0.5 transition-colors",
-                    active
-                      ? "text-primary"
-                      : "text-muted-foreground"
+                    active ? "text-primary" : "text-muted-foreground"
                   )}
                 >
                   <Icon className={cn("h-5 w-5", active && "stroke-[2.5]")} />

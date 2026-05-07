@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useCallback } from "react";
 import {
   useListCameras,
   useCreateCamera,
@@ -47,6 +47,9 @@ import {
   Wrench,
   Copy,
   Check,
+  ScanLine,
+  CheckCircle2,
+  AlertTriangle,
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { useForm } from "react-hook-form";
@@ -411,10 +414,17 @@ function EditCameraDialog({ camera }: { camera: Camera }) {
   );
 }
 
-export default function Cameras() {
-  const { data: cameras, isLoading } = useListCameras();
+type ScanResult = {
+  sceneDescription: string;
+  detections: { behaviorType: string; description: string; confidence: number }[];
+  alerts: { id: number; message: string; severity: string }[];
+};
+
+function CameraCard({ camera }: { camera: Camera }) {
   const queryClient = useQueryClient();
   const { toast } = useToast();
+  const [scanning, setScanning] = useState(false);
+  const [lastScan, setLastScan] = useState<ScanResult | null>(null);
 
   const updateCamera = useUpdateCamera({
     mutation: {
@@ -432,13 +442,196 @@ export default function Cameras() {
     },
   });
 
+  const scanCamera = useCallback(async () => {
+    setScanning(true);
+    setLastScan(null);
+    try {
+      const resp = await fetch(`/api/cameras/${camera.id}/scan`, { method: "POST" });
+      if (!resp.ok) {
+        const body = await resp.json().catch(() => ({}));
+        toast({
+          title: "Scan failed",
+          description: body.error ?? "Could not connect to camera. Check the RTSP URL.",
+          variant: "destructive",
+        });
+        return;
+      }
+      const result: ScanResult = await resp.json();
+      setLastScan(result);
+
+      // Refresh dashboard/detections/alerts after scan
+      queryClient.invalidateQueries();
+
+      if (result.detections.length === 0) {
+        toast({ title: "Scan complete — All clear", description: result.sceneDescription });
+      } else {
+        toast({
+          title: `Scan complete — ${result.detections.length} issue${result.detections.length > 1 ? "s" : ""} found`,
+          description: result.sceneDescription,
+          variant: "destructive",
+        });
+        // Fire browser notification
+        if (Notification.permission === "granted") {
+          new Notification("🚨 Classroom Alert", {
+            body: result.detections.map((d) => d.description).join(" | "),
+            icon: "/favicon.ico",
+          });
+        }
+      }
+    } catch {
+      toast({ title: "Scan failed", description: "Network error", variant: "destructive" });
+    } finally {
+      setScanning(false);
+    }
+  }, [camera.id, queryClient, toast]);
+
+  return (
+    <Card className={`overflow-hidden transition-all duration-300 ${!camera.isActive ? "opacity-60" : "shadow-sm"}`}>
+      {/* Camera preview area */}
+      <div className="relative aspect-video bg-zinc-900 flex items-center justify-center border-b">
+        {scanning ? (
+          <div className="flex flex-col items-center text-white/70 gap-2">
+            <ScanLine className="h-8 w-8 animate-pulse text-primary" />
+            <span className="text-[11px] uppercase tracking-widest">AI Scanning…</span>
+          </div>
+        ) : lastScan ? (
+          <div className="w-full h-full flex flex-col items-center justify-center px-4 text-center gap-1">
+            {lastScan.detections.length === 0 ? (
+              <>
+                <CheckCircle2 className="h-7 w-7 text-green-400" />
+                <span className="text-[11px] text-white/70">All clear</span>
+              </>
+            ) : (
+              <>
+                <AlertTriangle className="h-7 w-7 text-amber-400" />
+                <span className="text-[11px] text-white/80 font-medium">
+                  {lastScan.detections.length} issue{lastScan.detections.length > 1 ? "s" : ""} detected
+                </span>
+                <span className="text-[10px] text-white/50 line-clamp-2">{lastScan.sceneDescription}</span>
+              </>
+            )}
+          </div>
+        ) : camera.isActive ? (
+          <div className="flex flex-col items-center text-white/40">
+            <Video className="h-7 w-7 mb-1.5 animate-pulse" />
+            <span className="text-[10px] uppercase tracking-widest">
+              {camera.rtspUrl ? "Ready to Scan" : "No Stream URL"}
+            </span>
+          </div>
+        ) : (
+          <div className="flex flex-col items-center text-white/30">
+            <VideoOff className="h-7 w-7 mb-1.5" />
+            <span className="text-[10px] uppercase tracking-widest">Offline</span>
+          </div>
+        )}
+
+        <div className="absolute top-2 left-2">
+          <Badge className={`text-[10px] border-none ${camera.isActive ? "bg-green-600/80 text-white" : "bg-zinc-700/80 text-white"}`}>
+            {camera.isActive ? (
+              <span className="flex items-center gap-1">
+                <span className="h-1.5 w-1.5 rounded-full bg-green-300 animate-pulse" />
+                Active
+              </span>
+            ) : "Inactive"}
+          </Badge>
+        </div>
+
+        {!camera.rtspUrl && (
+          <div className="absolute bottom-2 right-2">
+            <Badge className="bg-amber-500/90 text-white border-none text-[10px]">Needs URL</Badge>
+          </div>
+        )}
+      </div>
+
+      <CardHeader className="p-3 pb-1">
+        <CardTitle className="text-base">{camera.name}</CardTitle>
+        <div className="text-xs text-muted-foreground flex items-center gap-1 mt-0.5">
+          <MapPin className="h-3 w-3" /> {camera.location}
+        </div>
+      </CardHeader>
+
+      <CardContent className="p-3 pt-1 space-y-2">
+        {camera.rtspUrl ? (
+          <div className="text-[11px] font-mono text-muted-foreground truncate bg-muted/60 px-2 py-1.5 rounded">
+            {camera.rtspUrl}
+          </div>
+        ) : (
+          <div className="text-xs text-amber-600 dark:text-amber-400 flex items-start gap-1.5 py-1">
+            <Info className="h-3.5 w-3.5 mt-0.5 shrink-0" />
+            Tap the pencil icon to connect this camera
+          </div>
+        )}
+
+        {/* Scan button — only show when RTSP URL is set */}
+        {camera.rtspUrl && camera.isActive && (
+          <Button
+            className="w-full gap-2"
+            size="sm"
+            onClick={scanCamera}
+            disabled={scanning}
+          >
+            <ScanLine className="h-4 w-4" />
+            {scanning ? "Scanning with AI…" : "Scan Now"}
+          </Button>
+        )}
+
+        {/* Last scan detections */}
+        {lastScan && lastScan.detections.length > 0 && (
+          <div className="space-y-1.5 pt-1">
+            {lastScan.detections.map((d, i) => (
+              <div key={i} className="flex items-start gap-2 text-xs bg-destructive/10 border border-destructive/20 rounded px-2 py-1.5">
+                <AlertTriangle className="h-3.5 w-3.5 text-destructive mt-0.5 shrink-0" />
+                <div>
+                  <span className="font-medium capitalize">{d.behaviorType.replace("-", " ")}</span>
+                  <span className="text-muted-foreground"> — {d.description}</span>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </CardContent>
+
+      <CardFooter className="p-3 pt-0 flex justify-between items-center">
+        <div className="flex items-center gap-2">
+          <Switch
+            checked={camera.isActive}
+            onCheckedChange={() =>
+              updateCamera.mutate({ id: camera.id, data: { isActive: !camera.isActive } })
+            }
+            disabled={updateCamera.isPending}
+          />
+          <Label className="text-xs">{camera.isActive ? "Active" : "Offline"}</Label>
+        </div>
+        <div className="flex gap-1">
+          <EditCameraDialog camera={camera} />
+          <Button
+            variant="ghost"
+            size="icon"
+            className="h-8 w-8"
+            onClick={() => {
+              if (confirm("Remove this camera?")) {
+                deleteCamera.mutate({ id: camera.id });
+              }
+            }}
+          >
+            <Trash2 className="h-4 w-4 text-destructive" />
+          </Button>
+        </div>
+      </CardFooter>
+    </Card>
+  );
+}
+
+export default function Cameras() {
+  const { data: cameras, isLoading } = useListCameras();
+
   return (
     <div className="space-y-6 animate-in fade-in duration-500">
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
         <div>
           <h1 className="text-2xl font-bold tracking-tight">Cameras</h1>
           <p className="text-muted-foreground text-sm mt-0.5">
-            Connect your CP Plus cameras using the RTSP URL builder.
+            Tap <strong>Scan Now</strong> on any camera to detect student behavior with AI.
           </p>
         </div>
         <AddCameraDialog />
@@ -471,103 +664,7 @@ export default function Cameras() {
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {cameras?.map((camera) => (
-            <Card
-              key={camera.id}
-              className={`overflow-hidden transition-all duration-300 ${
-                !camera.isActive ? "opacity-60" : "shadow-sm"
-              }`}
-            >
-              <div className="relative aspect-video bg-zinc-900 flex items-center justify-center border-b">
-                {camera.isActive ? (
-                  <div className="flex flex-col items-center text-white/40">
-                    <Video className="h-7 w-7 mb-1.5 animate-pulse" />
-                    <span className="text-[10px] uppercase tracking-widest">
-                      {camera.rtspUrl ? "Stream Ready" : "No Stream URL"}
-                    </span>
-                  </div>
-                ) : (
-                  <div className="flex flex-col items-center text-white/30">
-                    <VideoOff className="h-7 w-7 mb-1.5" />
-                    <span className="text-[10px] uppercase tracking-widest">Offline</span>
-                  </div>
-                )}
-                <div className="absolute top-2 left-2">
-                  <Badge
-                    className={`text-[10px] border-none ${
-                      camera.isActive
-                        ? "bg-green-600/80 text-white"
-                        : "bg-zinc-700/80 text-white"
-                    }`}
-                  >
-                    {camera.isActive ? (
-                      <span className="flex items-center gap-1">
-                        <span className="h-1.5 w-1.5 rounded-full bg-green-300 animate-pulse" />
-                        Active
-                      </span>
-                    ) : (
-                      "Inactive"
-                    )}
-                  </Badge>
-                </div>
-                {!camera.rtspUrl && (
-                  <div className="absolute bottom-2 right-2">
-                    <Badge className="bg-amber-500/90 text-white border-none text-[10px]">
-                      Needs URL
-                    </Badge>
-                  </div>
-                )}
-              </div>
-
-              <CardHeader className="p-3 pb-1">
-                <CardTitle className="text-base">{camera.name}</CardTitle>
-                <div className="text-xs text-muted-foreground flex items-center gap-1 mt-0.5">
-                  <MapPin className="h-3 w-3" /> {camera.location}
-                </div>
-              </CardHeader>
-
-              <CardContent className="p-3 pt-1">
-                {camera.rtspUrl ? (
-                  <div className="text-[11px] font-mono text-muted-foreground truncate bg-muted/60 px-2 py-1.5 rounded">
-                    {camera.rtspUrl}
-                  </div>
-                ) : (
-                  <div className="text-xs text-amber-600 dark:text-amber-400 flex items-start gap-1.5 py-1">
-                    <Info className="h-3.5 w-3.5 mt-0.5 shrink-0" />
-                    Tap the pencil icon to connect this camera
-                  </div>
-                )}
-              </CardContent>
-
-              <CardFooter className="p-3 pt-0 flex justify-between items-center">
-                <div className="flex items-center gap-2">
-                  <Switch
-                    checked={camera.isActive}
-                    onCheckedChange={() =>
-                      updateCamera.mutate({ id: camera.id, data: { isActive: !camera.isActive } })
-                    }
-                    disabled={updateCamera.isPending}
-                  />
-                  <Label className="text-xs">
-                    {camera.isActive ? "Active" : "Offline"}
-                  </Label>
-                </div>
-                <div className="flex gap-1">
-                  <EditCameraDialog camera={camera} />
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="h-8 w-8"
-                    onClick={() => {
-                      if (confirm("Remove this camera?")) {
-                        deleteCamera.mutate({ id: camera.id });
-                      }
-                    }}
-                  >
-                    <Trash2 className="h-4 w-4 text-destructive" />
-                  </Button>
-                </div>
-              </CardFooter>
-            </Card>
+            <CameraCard key={camera.id} camera={camera} />
           ))}
         </div>
       )}
