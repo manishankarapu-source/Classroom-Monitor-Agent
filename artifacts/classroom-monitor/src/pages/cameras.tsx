@@ -50,8 +50,12 @@ import {
   ScanLine,
   CheckCircle2,
   AlertTriangle,
+  Eye,
+  RefreshCw,
+  WifiOff,
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
+import { useEffect, useRef } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -414,6 +418,131 @@ function EditCameraDialog({ camera }: { camera: Camera }) {
   );
 }
 
+function LiveSnapshotDialog({ camera }: { camera: Camera }) {
+  const [open, setOpen] = useState(false);
+  const [snapshotUrl, setSnapshotUrl] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const intervalRef = useRef<NodeJS.Timeout | null>(null);
+
+  const fetchSnapshot = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/cameras/${camera.id}/snapshot?t=${Date.now()}`);
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        setError(body.error ?? "Could not load snapshot");
+        return;
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      setSnapshotUrl((prev) => {
+        if (prev) URL.revokeObjectURL(prev);
+        return url;
+      });
+    } catch {
+      setError("Network error — check camera connection");
+    } finally {
+      setLoading(false);
+    }
+  }, [camera.id]);
+
+  useEffect(() => {
+    if (!open) {
+      if (intervalRef.current) clearInterval(intervalRef.current);
+      return;
+    }
+    fetchSnapshot();
+    intervalRef.current = setInterval(fetchSnapshot, 5000);
+    return () => {
+      if (intervalRef.current) clearInterval(intervalRef.current);
+    };
+  }, [open, fetchSnapshot]);
+
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild>
+        <Button
+          variant="outline"
+          size="sm"
+          className="gap-1.5 w-full"
+          disabled={!camera.rtspUrl || !camera.isActive}
+        >
+          <Eye className="h-3.5 w-3.5" />
+          View Live
+        </Button>
+      </DialogTrigger>
+      <DialogContent className="max-w-lg p-0 overflow-hidden">
+        <DialogHeader className="px-4 pt-4 pb-2">
+          <DialogTitle className="flex items-center gap-2">
+            <span className="h-2 w-2 rounded-full bg-red-500 animate-pulse" />
+            {camera.name} — Live View
+          </DialogTitle>
+          <DialogDescription className="text-xs">
+            Snapshot refreshes every 5 seconds • {camera.location}
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="relative bg-zinc-950 aspect-video flex items-center justify-center">
+          {snapshotUrl && !error && (
+            <img
+              src={snapshotUrl}
+              alt="Live snapshot"
+              className="w-full h-full object-contain"
+            />
+          )}
+
+          {/* Overlay states */}
+          {loading && !snapshotUrl && (
+            <div className="absolute inset-0 flex flex-col items-center justify-center text-white/60 gap-2">
+              <RefreshCw className="h-7 w-7 animate-spin" />
+              <span className="text-xs">Connecting to camera…</span>
+            </div>
+          )}
+
+          {error && (
+            <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-6 text-center">
+              <WifiOff className="h-8 w-8 text-red-400" />
+              <p className="text-sm text-white/80 font-medium">Camera Unreachable</p>
+              <p className="text-xs text-white/50">{error}</p>
+              <Button size="sm" variant="secondary" onClick={fetchSnapshot} disabled={loading}>
+                <RefreshCw className="h-3.5 w-3.5 mr-1.5" /> Retry
+              </Button>
+            </div>
+          )}
+
+          {/* Refresh indicator */}
+          {snapshotUrl && loading && (
+            <div className="absolute top-2 right-2">
+              <RefreshCw className="h-4 w-4 text-white/50 animate-spin" />
+            </div>
+          )}
+
+          {/* Live badge */}
+          {snapshotUrl && !error && (
+            <div className="absolute top-2 left-2">
+              <Badge className="bg-red-600/90 text-white border-none text-[10px] gap-1">
+                <span className="h-1.5 w-1.5 rounded-full bg-red-300 animate-pulse" />
+                LIVE
+              </Badge>
+            </div>
+          )}
+        </div>
+
+        <div className="px-4 py-3 bg-muted/30 flex items-center justify-between">
+          <p className="text-xs text-muted-foreground font-mono truncate max-w-[250px]">
+            {camera.rtspUrl}
+          </p>
+          <Button size="sm" variant="ghost" onClick={fetchSnapshot} disabled={loading}>
+            <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 type ScanResult = {
   sceneDescription: string;
   detections: { behaviorType: string; description: string; confidence: number }[];
@@ -562,17 +691,20 @@ function CameraCard({ camera }: { camera: Camera }) {
           </div>
         )}
 
-        {/* Scan button — only show when RTSP URL is set */}
+        {/* Action buttons — only show when RTSP URL is set */}
         {camera.rtspUrl && camera.isActive && (
-          <Button
-            className="w-full gap-2"
-            size="sm"
-            onClick={scanCamera}
-            disabled={scanning}
-          >
-            <ScanLine className="h-4 w-4" />
-            {scanning ? "Scanning with AI…" : "Scan Now"}
-          </Button>
+          <div className="grid grid-cols-2 gap-2">
+            <LiveSnapshotDialog camera={camera} />
+            <Button
+              className="gap-1.5 w-full"
+              size="sm"
+              onClick={scanCamera}
+              disabled={scanning}
+            >
+              <ScanLine className="h-3.5 w-3.5" />
+              {scanning ? "Scanning…" : "Scan AI"}
+            </Button>
+          </div>
         )}
 
         {/* Last scan detections */}
