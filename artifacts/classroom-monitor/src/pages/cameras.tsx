@@ -56,6 +56,9 @@ import {
   MonitorSmartphone,
   Wifi,
   Terminal,
+  Upload,
+  Camera,
+  X,
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { useForm } from "react-hook-form";
@@ -653,13 +656,182 @@ function LiveSnapshotDialog({ camera, agentConnected }: { camera: Camera; agentC
   );
 }
 
-/* ─── Camera Card ─────────────────────────────────────────────────── */
+/* ─── Upload Photo Dialog ─────────────────────────────────────────── */
 type ScanResult = {
   sceneDescription: string;
   detections: { behaviorType: string; description: string; confidence: number }[];
   alerts: { id: number; message: string; severity: string }[];
 };
 
+function UploadPhotoDialog({
+  camera,
+  onResult,
+}: {
+  camera: Camera;
+  onResult: (r: ScanResult) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [preview, setPreview] = useState<string | null>(null);
+  const [file, setFile] = useState<File | null>(null);
+  const [scanning, setScanning] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const queryClient = useQueryClient();
+  const { toast } = useToast();
+
+  const handleFile = (f: File) => {
+    setFile(f);
+    setError(null);
+    const url = URL.createObjectURL(f);
+    setPreview((prev) => { if (prev) URL.revokeObjectURL(prev); return url; });
+  };
+
+  const handleDrop = (e: React.DragEvent) => {
+    e.preventDefault();
+    const f = e.dataTransfer.files[0];
+    if (f) handleFile(f);
+  };
+
+  const reset = () => {
+    setFile(null);
+    setError(null);
+    if (preview) URL.revokeObjectURL(preview);
+    setPreview(null);
+    if (inputRef.current) inputRef.current.value = "";
+  };
+
+  const submit = async () => {
+    if (!file) return;
+    setScanning(true);
+    setError(null);
+    try {
+      const form = new FormData();
+      form.append("image", file);
+      const res = await fetch(`/api/cameras/${camera.id}/scan-upload`, {
+        method: "POST",
+        body: form,
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        setError(body.error ?? "Something went wrong. Try again.");
+        return;
+      }
+      const result: ScanResult = await res.json();
+      onResult(result);
+      queryClient.invalidateQueries();
+      setOpen(false);
+      reset();
+
+      if (result.detections.length === 0) {
+        toast({ title: "All clear!", description: result.sceneDescription });
+      } else {
+        toast({
+          title: `${result.detections.length} issue${result.detections.length > 1 ? "s" : ""} found`,
+          description: result.sceneDescription,
+          variant: "destructive",
+        });
+        if (Notification.permission === "granted") {
+          new Notification("🚨 Classroom Alert", {
+            body: result.detections.map((d) => d.description).join(" | "),
+            icon: "/favicon.ico",
+          });
+        }
+      }
+    } catch {
+      setError("Network error. Please try again.");
+    } finally {
+      setScanning(false);
+    }
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={(v) => { setOpen(v); if (!v) reset(); }}>
+      <DialogTrigger asChild>
+        <Button className="gap-2 w-full" size="sm">
+          <Camera className="h-4 w-4" />
+          Upload from EzyKam+
+        </Button>
+      </DialogTrigger>
+      <DialogContent className="max-w-sm">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            <Camera className="h-5 w-5" /> Scan from Screenshot
+          </DialogTitle>
+          <DialogDescription asChild>
+            <div className="text-sm space-y-1 pt-1">
+              <p className="font-medium text-foreground">How to use:</p>
+              <ol className="list-decimal pl-4 space-y-0.5 text-muted-foreground text-xs">
+                <li>Open <strong>EzyKam+</strong> on your phone</li>
+                <li>View your classroom camera</li>
+                <li>Take a <strong>screenshot</strong> (power + volume down)</li>
+                <li>Come back here and upload that screenshot</li>
+              </ol>
+            </div>
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="space-y-3">
+          {!preview ? (
+            <div
+              className="border-2 border-dashed rounded-xl flex flex-col items-center justify-center gap-3 py-8 cursor-pointer hover:bg-muted/50 transition-colors"
+              onClick={() => inputRef.current?.click()}
+              onDrop={handleDrop}
+              onDragOver={(e) => e.preventDefault()}
+            >
+              <div className="bg-primary/10 rounded-full p-3">
+                <Upload className="h-6 w-6 text-primary" />
+              </div>
+              <div className="text-center">
+                <p className="text-sm font-medium">Tap to choose photo</p>
+                <p className="text-xs text-muted-foreground mt-0.5">or drag and drop here</p>
+              </div>
+              <input
+                ref={inputRef}
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={(e) => { const f = e.target.files?.[0]; if (f) handleFile(f); }}
+              />
+            </div>
+          ) : (
+            <div className="space-y-2">
+              <div className="relative rounded-lg overflow-hidden bg-zinc-900 aspect-video">
+                <img src={preview} alt="Preview" className="w-full h-full object-contain" />
+                <button
+                  onClick={reset}
+                  className="absolute top-2 right-2 bg-black/60 rounded-full p-1"
+                >
+                  <X className="h-4 w-4 text-white" />
+                </button>
+                {scanning && (
+                  <div className="absolute inset-0 bg-black/50 flex flex-col items-center justify-center gap-2 text-white">
+                    <ScanLine className="h-8 w-8 animate-pulse text-primary" />
+                    <span className="text-sm font-medium">AI is analyzing…</span>
+                  </div>
+                )}
+              </div>
+              <p className="text-xs text-muted-foreground truncate">{file?.name}</p>
+            </div>
+          )}
+
+          {error && (
+            <p className="text-xs text-destructive bg-destructive/10 rounded px-3 py-2">{error}</p>
+          )}
+        </div>
+
+        <DialogFooter>
+          <Button variant="outline" onClick={() => { setOpen(false); reset(); }}>Cancel</Button>
+          <Button onClick={submit} disabled={!file || scanning} className="gap-2">
+            <ScanLine className="h-4 w-4" />
+            {scanning ? "Scanning…" : "Scan with AI"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/* ─── Camera Card ─────────────────────────────────────────────────── */
 function CameraCard({ camera }: { camera: Camera }) {
   const queryClient = useQueryClient();
   const { toast } = useToast();
@@ -799,18 +971,17 @@ function CameraCard({ camera }: { camera: Camera }) {
           </div>
         )}
 
+        {/* Primary action — always visible for active cameras */}
+        {camera.isActive && (
+          <UploadPhotoDialog camera={camera} onResult={setLastScan} />
+        )}
+
+        {/* Secondary actions — only when RTSP is configured */}
         {camera.rtspUrl && camera.isActive && (
           <div className="grid grid-cols-2 gap-2">
             <LiveSnapshotDialog camera={camera} agentConnected={agentStatus.connected} />
             <RemoteAccessDialog camera={camera} />
           </div>
-        )}
-
-        {camera.rtspUrl && camera.isActive && (
-          <Button className="gap-1.5 w-full" size="sm" onClick={scanCamera} disabled={scanning}>
-            <ScanLine className="h-3.5 w-3.5" />
-            {scanning ? "AI Scanning…" : "Scan for Behavior"}
-          </Button>
         )}
 
         {lastScan && lastScan.detections.length > 0 && (
@@ -859,7 +1030,7 @@ export default function Cameras() {
         <div>
           <h1 className="text-2xl font-bold tracking-tight">Cameras</h1>
           <p className="text-muted-foreground text-sm mt-0.5">
-            Connect your camera via the local agent for live viewing and AI scanning.
+            Take a screenshot from EzyKam+ and upload it — AI will check your students instantly.
           </p>
         </div>
         <AddCameraDialog />
