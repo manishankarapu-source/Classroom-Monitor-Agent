@@ -333,140 +333,197 @@ function EditCameraDialog({ camera }: { camera: Camera }) {
   );
 }
 
-/* ─── Agent Setup Dialog ─────────────────────────────────────────── */
-function AgentSetupDialog({ camera }: { camera: Camera }) {
-  const [copied, setCopied] = useState(false);
-  const serverUrl = window.location.origin;
+/* ─── Remote Access Dialog ───────────────────────────────────────── */
+function RemoteAccessDialog({ camera }: { camera: Camera }) {
+  const [tab, setTab] = useState<"portfwd" | "ezykam">("portfwd");
+  const [copiedUrl, setCopiedUrl] = useState(false);
 
-  const script = `#!/usr/bin/env python3
-"""
-Classroom Monitor — Local Camera Agent
-Runs on your home PC/laptop on the same network as the camera.
-Pushes live frames to the dashboard so you can view and scan remotely.
+  // Try to extract local IP from existing rtspUrl
+  const localIp = (() => {
+    if (!camera.rtspUrl) return "192.168.1.100";
+    const m = camera.rtspUrl.match(/@([^:@/]+):/);
+    return m ? m[1] : "192.168.1.100";
+  })();
 
-Requirements: pip install requests
-Also needs ffmpeg installed: https://ffmpeg.org/download.html
-"""
-import subprocess, requests, time, sys
+  const examplePublicUrl = camera.rtspUrl
+    ? camera.rtspUrl.replace(localIp, "YOUR_PUBLIC_IP")
+    : `rtsp://admin:PASSWORD@YOUR_PUBLIC_IP:554/live/ch0`;
 
-CAMERA_ID  = ${camera.id}
-RTSP_URL   = "${camera.rtspUrl ?? "rtsp://admin:PASSWORD@192.168.1.100:554/live/ch0"}"
-SERVER_URL = "${serverUrl}"
-INTERVAL   = 3  # seconds between frames
-
-print(f"Starting agent for camera #{CAMERA_ID}")
-print(f"Pushing frames to {SERVER_URL} every {INTERVAL}s")
-print("Press Ctrl+C to stop\\n")
-
-errors = 0
-while True:
-    try:
-        result = subprocess.run([
-            "ffmpeg", "-y",
-            "-rtsp_transport", "tcp",
-            "-i", RTSP_URL,
-            "-vframes", "1",
-            "-q:v", "3",
-            "-f", "image2",
-            "pipe:1"
-        ], capture_output=True, timeout=10)
-
-        if result.returncode == 0 and result.stdout:
-            r = requests.post(
-                f"{SERVER_URL}/api/cameras/{CAMERA_ID}/frame",
-                data=result.stdout,
-                headers={"Content-Type": "image/jpeg"},
-                timeout=5
-            )
-            if r.ok:
-                print(f"\\r✓ Frame pushed ({len(result.stdout)//1024}KB)", end="", flush=True)
-                errors = 0
-            else:
-                print(f"\\nServer error: {r.status_code}")
-        else:
-            print(f"\\nCamera error (check RTSP URL)")
-            errors += 1
-    except KeyboardInterrupt:
-        print("\\nAgent stopped.")
-        sys.exit(0)
-    except Exception as e:
-        print(f"\\nError: {e}")
-        errors += 1
-
-    if errors > 10:
-        print("\\nToo many errors. Check camera and network.")
-        sys.exit(1)
-
-    time.sleep(INTERVAL)
-`;
-
-  const copy = () => {
-    navigator.clipboard.writeText(script);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+  const copyUrl = () => {
+    navigator.clipboard.writeText(examplePublicUrl);
+    setCopiedUrl(true);
+    setTimeout(() => setCopiedUrl(false), 2000);
   };
 
   return (
     <Dialog>
       <DialogTrigger asChild>
         <Button variant="outline" size="sm" className="gap-1.5 w-full">
-          <MonitorSmartphone className="h-3.5 w-3.5" />
-          Connect PC
+          <Wifi className="h-3.5 w-3.5" />
+          Remote Access
         </Button>
       </DialogTrigger>
       <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            <Terminal className="h-5 w-5" /> Local Camera Agent
+            <Wifi className="h-5 w-5" /> Remote Camera Access
           </DialogTitle>
           <DialogDescription>
-            Run this on your home PC/laptop to bridge your camera to the dashboard.
+            Access your camera from anywhere — not just your home Wi-Fi.
           </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-4 text-sm">
-          <div className="rounded-lg border border-blue-200 bg-blue-50 dark:bg-blue-950/30 dark:border-blue-800 p-3 text-blue-800 dark:text-blue-300 space-y-1">
-            <p className="font-semibold">Why do I need this?</p>
+          {/* How it works banner */}
+          <div className="rounded-lg border border-amber-200 bg-amber-50 dark:bg-amber-950/30 dark:border-amber-800 p-3 text-amber-800 dark:text-amber-300">
+            <p className="font-semibold mb-1">Why can't the dashboard see my camera?</p>
             <p className="text-xs leading-relaxed">
-              Your camera is on your home Wi-Fi, but this dashboard is in the cloud. The agent runs on your home PC, reads the camera locally, and sends live frames to the dashboard — so the AI can see your classroom from anywhere.
+              Your camera is hidden inside your home network. The internet can't reach it directly — just like nobody outside can ring your doorbell from the internet. You need to open a specific "door" (port) in your router to let the dashboard through.
             </p>
           </div>
 
-          <div className="space-y-2">
-            <p className="font-medium">Step 1 — Install requirements (run once)</p>
-            <div className="bg-zinc-900 text-green-400 font-mono text-xs rounded p-3 space-y-1">
-              <p>pip install requests</p>
+          {/* Tabs */}
+          <div className="flex rounded-lg border overflow-hidden text-xs font-medium">
+            <button
+              onClick={() => setTab("portfwd")}
+              className={`flex-1 py-2 transition-colors ${tab === "portfwd" ? "bg-primary text-primary-foreground" : "bg-muted/50 text-muted-foreground"}`}
+            >
+              Port Forwarding (Recommended)
+            </button>
+            <button
+              onClick={() => setTab("ezykam")}
+              className={`flex-1 py-2 transition-colors ${tab === "ezykam" ? "bg-primary text-primary-foreground" : "bg-muted/50 text-muted-foreground"}`}
+            >
+              Via EzyKam+ Tips
+            </button>
+          </div>
+
+          {tab === "portfwd" && (
+            <div className="space-y-4">
+              <div className="space-y-3">
+                {[
+                  {
+                    n: 1,
+                    title: "Find your home's public IP",
+                    body: (
+                      <>
+                        <p className="text-xs text-muted-foreground">Open this on any device at home:</p>
+                        <a
+                          href="https://whatismyip.com"
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1.5 text-xs bg-zinc-900 text-green-400 font-mono rounded px-3 py-1.5 mt-1"
+                        >
+                          whatismyip.com ↗
+                        </a>
+                        <p className="text-xs text-muted-foreground mt-1">Write down the IP — it looks like <code className="bg-muted px-1 rounded">203.0.113.42</code></p>
+                      </>
+                    ),
+                  },
+                  {
+                    n: 2,
+                    title: "Log into your router",
+                    body: (
+                      <p className="text-xs text-muted-foreground">
+                        Open a browser at home and go to{" "}
+                        <code className="bg-muted px-1 rounded">192.168.1.1</code> or{" "}
+                        <code className="bg-muted px-1 rounded">192.168.0.1</code>. Log in (usually admin / admin or the password on the router sticker).
+                      </p>
+                    ),
+                  },
+                  {
+                    n: 3,
+                    title: 'Find "Port Forwarding"',
+                    body: (
+                      <p className="text-xs text-muted-foreground">
+                        Look for a section called <strong>Port Forwarding</strong>, <strong>Virtual Server</strong>, or <strong>NAT</strong>. This is usually under Advanced Settings or Firewall.
+                      </p>
+                    ),
+                  },
+                  {
+                    n: 4,
+                    title: "Add a new rule",
+                    body: (
+                      <div className="text-xs text-muted-foreground space-y-1">
+                        <p>Create a rule with these values:</p>
+                        <div className="bg-muted rounded p-2 font-mono space-y-0.5 text-[11px]">
+                          <p><span className="text-foreground font-medium">External Port:</span> 554</p>
+                          <p><span className="text-foreground font-medium">Internal IP:</span> {localIp}</p>
+                          <p><span className="text-foreground font-medium">Internal Port:</span> 554</p>
+                          <p><span className="text-foreground font-medium">Protocol:</span> TCP</p>
+                        </div>
+                      </div>
+                    ),
+                  },
+                  {
+                    n: 5,
+                    title: "Update your camera URL in the app",
+                    body: (
+                      <div className="space-y-2">
+                        <p className="text-xs text-muted-foreground">
+                          Edit this camera and replace the local IP with your public IP. Your new RTSP URL will be:
+                        </p>
+                        <div className="flex gap-2 items-start">
+                          <code className="flex-1 bg-zinc-900 text-green-400 font-mono text-[10px] rounded px-2 py-1.5 break-all">
+                            {examplePublicUrl}
+                          </code>
+                          <Button size="icon" variant="outline" className="shrink-0 h-7 w-7" onClick={copyUrl}>
+                            {copiedUrl ? <Check className="h-3 w-3 text-green-500" /> : <Copy className="h-3 w-3" />}
+                          </Button>
+                        </div>
+                        <p className="text-xs text-muted-foreground">Replace <code className="bg-muted px-1 rounded">YOUR_PUBLIC_IP</code> with the IP you found in Step 1.</p>
+                      </div>
+                    ),
+                  },
+                ].map(({ n, title, body }) => (
+                  <div key={n} className="flex gap-3">
+                    <div className="shrink-0 h-6 w-6 rounded-full bg-primary/10 text-primary text-xs font-bold flex items-center justify-center mt-0.5">
+                      {n}
+                    </div>
+                    <div className="space-y-1 flex-1">
+                      <p className="font-medium">{title}</p>
+                      {body}
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="rounded-lg border border-green-200 bg-green-50 dark:bg-green-950/30 dark:border-green-800 p-3 text-green-800 dark:text-green-300 text-xs">
+                <p className="font-semibold mb-1">Once port forwarding is set up</p>
+                <p>Close this dialog, tap the pencil icon on your camera, and update the RTSP URL to use your public IP. Then tap <strong>View Live</strong> — it will work from anywhere.</p>
+              </div>
             </div>
-            <p className="text-xs text-muted-foreground">Also make sure <strong>ffmpeg</strong> is installed on your PC. Download from <a href="https://ffmpeg.org/download.html" target="_blank" className="underline text-primary">ffmpeg.org</a></p>
-          </div>
+          )}
 
-          <div className="space-y-2">
-            <p className="font-medium">Step 2 — Copy & run this script</p>
-            <div className="relative">
-              <pre className="bg-zinc-900 text-green-300 font-mono text-[10px] rounded p-3 overflow-auto max-h-48 whitespace-pre-wrap break-all">
-                {script}
-              </pre>
-              <Button
-                size="sm"
-                variant="secondary"
-                className="absolute top-2 right-2 gap-1.5 text-xs"
-                onClick={copy}
-              >
-                {copied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
-                {copied ? "Copied!" : "Copy"}
-              </Button>
+          {tab === "ezykam" && (
+            <div className="space-y-4">
+              <div className="rounded-lg border border-blue-200 bg-blue-50 dark:bg-blue-950/30 dark:border-blue-800 p-3 text-blue-800 dark:text-blue-300 text-xs space-y-2">
+                <p className="font-semibold">EzyKam+ uses CP Plus's private cloud</p>
+                <p>Unfortunately CP Plus does not provide a public API to access your camera stream through their app. EzyKam+ uses a proprietary P2P protocol that only works inside their own app.</p>
+                <p>This means we can't tap into the EzyKam+ connection directly.</p>
+              </div>
+
+              <div className="space-y-2">
+                <p className="font-medium">What you can do instead:</p>
+                <div className="space-y-2 text-xs text-muted-foreground">
+                  <div className="flex gap-2 p-2 rounded border">
+                    <span className="text-lg leading-none">📡</span>
+                    <div>
+                      <p className="font-medium text-foreground">Port forwarding (best option)</p>
+                      <p>Switch to the other tab for step-by-step instructions. Works permanently — no app needed.</p>
+                    </div>
+                  </div>
+                  <div className="flex gap-2 p-2 rounded border">
+                    <span className="text-lg leading-none">📱</span>
+                    <div>
+                      <p className="font-medium text-foreground">Leave a phone at home</p>
+                      <p>Leave an old Android phone at home connected to your Wi-Fi. Install Termux, run the relay agent script (from the camera card), and the dashboard will receive live frames from anywhere.</p>
+                    </div>
+                  </div>
+                </div>
+              </div>
             </div>
-            <p className="text-xs text-muted-foreground">
-              Save as <code className="bg-muted px-1 rounded">agent.py</code> and run with: <code className="bg-muted px-1 rounded">python agent.py</code>
-            </p>
-          </div>
-
-          <div className="space-y-2">
-            <p className="font-medium">Step 3 — Watch the live feed</p>
-            <p className="text-xs text-muted-foreground">
-              Once the agent is running, come back here and tap <strong>View Live</strong>. The camera feed will appear within a few seconds. You can then also tap <strong>Scan AI</strong> to analyze student behavior.
-            </p>
-          </div>
+          )}
         </div>
       </DialogContent>
     </Dialog>
@@ -745,7 +802,7 @@ function CameraCard({ camera }: { camera: Camera }) {
         {camera.rtspUrl && camera.isActive && (
           <div className="grid grid-cols-2 gap-2">
             <LiveSnapshotDialog camera={camera} agentConnected={agentStatus.connected} />
-            <AgentSetupDialog camera={camera} />
+            <RemoteAccessDialog camera={camera} />
           </div>
         )}
 
